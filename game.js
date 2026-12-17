@@ -3,11 +3,11 @@
 const canvas = document.getElementById('canvas');
 const _context = canvas.getContext('2d');
 
-const canvas_width = 1024;
-const canvas_height = 600;
+const canvas_width = 1280;
+const canvas_height = 720;
 const ballImage = new Image(55, 55);
 ballImage.src = './source/basketball.png';
-const bgImage = new Image(1024, 600);
+const bgImage = new Image(canvas_width, canvas_height);
 bgImage.src = './source/nightcity.jpg';
 const netHoopImage = new Image(100, 100);
 netHoopImage.src = './source/hoop-net.png';
@@ -32,19 +32,19 @@ var target = {
     width: 100,
     height: 1,
     color: 'green',
-    x: 900,
-    y: 208
+    x: 1150,
+    y: 308
 };
 
 var hoopRim = {
     rim1: {
-        x: 895,
-        y: 205,
+        x: target.x - 5,
+        y: target.y - 3,
         radius: 5
     },
     rim2: {
-        x: 1005,
-        y: 205,
+        x: target.x + 105,
+        y: target.y - 3,
         radius: 5
     },
     rimEdge: {
@@ -62,8 +62,8 @@ var score = 0;
 function drawHoopRim() {
     _context.drawImage(
         netHoopImage, 
-        890,
-        205,
+        1140,
+        300,
         120,
         100
     );
