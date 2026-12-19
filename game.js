@@ -6,11 +6,25 @@ const _context = canvas.getContext('2d');
 const canvas_width = 1280;
 const canvas_height = 720;
 const ballImage = new Image(55, 55);
+
 ballImage.src = './source/basketball.png';
+
 const bgImage = new Image(canvas_width, canvas_height);
 bgImage.src = './source/nightcity.jpg';
+
 const netHoopImage = new Image(100, 100);
 netHoopImage.src = './source/hoop-net.png';
+
+const spriteImage = new Image(350, 350);
+spriteImage.src = './source/nakroth.png';
+
+var sprite = {
+    x: 80,
+    y: 360,
+    width: 350,
+    height: 350,
+    image: spriteImage
+};
 
 var basketball = {
     width: 50,
@@ -73,11 +87,97 @@ const mouse = {
     active: false
 };
 
+const spawnPosition = {
+    x: 290,
+    y: 450
+};
+
+let shotState = 'ready';
+let shotStartedAt = 0;
+let resultAt = 0;
+let isShoot = false;
+
+const resultDelay = 550;
+const maxShotDuration = 6000;
+
 const flightTime = 40;
 
 const gravity = 0.7;
 const bounce = 0.75;
 var score = 0;
+
+function setHoopPosition(x, y) {
+    target.x = x;
+    target.y = y;
+
+    // Rim 1
+    hoopRim.rim1.x = x - 5;
+    hoopRim.rim1.y = y - 3;
+
+    // Rim 2
+    hoopRim.rim2.x = x + target.width + 5;
+    hoopRim.rim2.y = y - 3;
+
+    // Rim Edge
+    hoopRim.rimEdge.x = x - 10;
+    hoopRim.rimEdge.y = y - 8;
+
+    // Hoop Net
+    hoopNet.x = x;
+    hoopNet.y = y;
+
+    initialHoopNet();
+};
+
+function randomInt(min, max) {
+    return Math.floor(Math.random() * (max - min + 1)) + min;
+};
+
+function randomizeHoopPosition() {
+    const minX = spawnPosition.x + basketball.width + 80;
+    const maxX = canvas_width - target.width - 30;
+
+    const minY = 140;
+    const maxY = Math.min(spawnPosition.y - 80, canvas_height - hoopNet.height - 40);
+
+    // Valiadate Boundary
+    if (minX > maxX || minY > maxY) {
+        console.warn('Invalid hoop position range');
+        return;
+    };
+    let x, y;
+
+    for (let attempt = 0; attempt < 30; attempt++) {
+        x = randomInt(minX, maxX);
+        y = randomInt(minY, maxY);
+
+        const distance = Math.hypot(x - target.x, y - target.y);
+        if (distance >= 150) break;
+    }
+
+    setHoopPosition(x, y);
+};
+
+function resetRound() {
+    basketball.positionX = spawnPosition.x;
+    basketball.positionY = spawnPosition.y;
+
+    basketball.previousX = spawnPosition.x;
+    basketball.previousY = spawnPosition.y;
+
+    basketball.velocityX = 0;
+    basketball.velocityY = 0;
+
+    basketball.rotation = 0;
+    basketball.angularVelocity = 0;
+
+    randomizeHoopPosition();
+
+    shotState = 'ready';
+    shotStartedAt = 0;
+    resultAt = 0;
+    isShoot = false;
+};
 
 function drawHoopRim() {
     _context.fillStyle = "red";
@@ -144,10 +244,13 @@ function drawTarget() {
 
 function checkGoal() {
     const radius = basketball.width / 2;
+
     const centerX = basketball.positionX + radius;
     const centerY = basketball.positionY + radius;
+
     const previousCenterX = basketball.previousX + radius;
     const previousCenterY = basketball.previousY + radius;
+
     // Check the ball move past the target from above to under to rim
     if (
         previousCenterY < target.y &&
@@ -156,12 +259,28 @@ function checkGoal() {
     ) {
         const t = (target.y - previousCenterY) / (centerY - previousCenterY);
         const crossingX = previousCenterX + (centerX - previousCenterX) * t;
+
         if (crossingX >= target.x && crossingX <= target.x + target.width) {
-            score += 300;
-            console.log('Goal!', score);
+            return true;
         }
     }
+
+    return false;
 }
+
+function finishShot(result, now) {
+    if (shotState !== 'shooting') return;
+
+    shotState = result;
+    resultAt = now;
+
+    if (result === 'goal') {
+        score += 300;
+        console.log('Goal', score);
+    } else {
+        console.log('Miss!')
+    }
+};
 
 function checkRimCollision(rim) {
     const ballRadius = basketball.width / 2;
@@ -211,7 +330,7 @@ function calculateVelocity(targetX, targetY) {
 }
 
 function drawGuideLine() {
-  if (!mouse.active) return;
+  if (!mouse.active || shotState !== 'ready') return;
 
   const radius = basketball.width / 2;
 
@@ -221,10 +340,6 @@ function drawGuideLine() {
   const velocity = calculateVelocity(mouse.x, mouse.y);
 
   _context.save();
-  
-  _context.arc(mouse.x, mouse.y, 10, 0, Math.PI * 2);
-  _context.fillStyle = "white";
-  _context.fill();
 
   for (let t = 1; t <= flightTime; t++) {
     const x = centerX + velocity.x * t;
@@ -255,6 +370,7 @@ function drawGuideLine() {
     _context.globalAlpha = 1 - (t / flightTime) * 0.8;
 
     _context.beginPath();
+    _context.fillStyle = 'white';
     _context.arc(x, y, 3, 0, Math.PI * 2);
     _context.fill();
   }
@@ -264,12 +380,15 @@ function drawGuideLine() {
 
 function drawHoopNet() {
     _context.save();
+
     _context.strokeStyle = 'rgba(255, 255, 255, 0.85)';
-    _context.lineWidth = 1.8;
+    _context.lineWidth = 1.5;
+
     _context.beginPath();
 
-    for (let row = 0; row < hoopNet.rows - 1; row++) {      // DRAW HOOP NET'S ALL NODES IN EVERYROWS
-        for (let col = 0; col < hoopNet.cols; col++) {      // DRAW HOOP NET'S ALL COLUMNS IN THAT ROW
+    for (let row = 0; row < hoopNet.rows - 1; row++) {
+        for (let col = 0; col < hoopNet.cols; col++) {
+
             const node = hoopNet.nodes[row][col];
 
             // Vertical line
@@ -294,14 +413,21 @@ function drawHoopNet() {
             }
         }
     }
+
     _context.stroke();
+    _context.restore();
+}
+
+function drawSprite() {
+    _context.save();
+    _context.drawImage(sprite.image, sprite.x, sprite.y, sprite.width, sprite.height,);
     _context.restore();
 }
 
 function updateHoopNet() {
     hoopNet.nodes.forEach(row => {
         row.forEach(node => {
-            if ( node.fixed) return;
+            if (node.fixed) return;
 
             // Spring Force
             const forceX = (node.originX - node.x) * hoopNet.stiffness;
@@ -314,7 +440,7 @@ function updateHoopNet() {
             // Damping
             node.velocityX *= hoopNet.damping;
             node.velocityY *= hoopNet.damping;
-            
+
             // Update Position
             node.x += node.velocityX;
             node.y += node.velocityY;
@@ -358,6 +484,7 @@ function checkNetCollision() {
 }
 
 function drawBasketball() {
+    _context.save();
     // Change the pivot to the center of basketball
     _context.translate(
         basketball.positionX + basketball.width / 2,
@@ -376,8 +503,10 @@ function drawBasketball() {
     _context.restore();
 }
 
-function animate() {
-    requestAnimationFrame(animate);
+function applyPhysic(now) {
+    basketball.previousX = basketball.positionX;
+    basketball.previousY = basketball.positionY;
+
     // Porjectile Motion
     basketball.positionX += basketball.velocityX;
     basketball.positionY += basketball.velocityY + 0.5 * gravity;
@@ -389,16 +518,20 @@ function animate() {
     basketball.rotation += basketball.angularVelocity;
     basketball.angularVelocity *= 0.998;
 
-    // Floor Collision
-    if (basketball.positionY + basketball.height >= canvas_height ) {
-        basketball.positionY = canvas_height - basketball.height;
-        basketball.velocityY *= -bounce;
+    const hitFloor = basketball.positionY + basketball.height >= canvas_height;
 
-        // Friction
-        basketball.velocityX *= 0.95;
+    if (hitFloor) {
+        // Floor Collision
+        if (basketball.positionY + basketball.height >= canvas_height) {
+            basketball.positionY = canvas_height - basketball.height;
+            basketball.velocityY *= -bounce;
 
-        // Ball Rotation
-        basketball.angularVelocity = (basketball.velocityX / (basketball.width / 2)) * 1.5;
+            // Friction
+            basketball.velocityX *= 0.95;
+
+            // Ball Rotation
+            basketball.angularVelocity = (basketball.velocityX / (basketball.width / 2)) * 1.5;
+        }
     }
 
     // Right Wall Collision
@@ -418,7 +551,16 @@ function animate() {
     checkRimCollision(hoopRim.rim2);
 
     // Goal Detection
-    checkGoal();
+    if (shotState === 'shooting') {
+        if (checkGoal()) {
+            finishShot('goal', now);
+        } else if (
+            hitFloor ||
+            now - shotStartedAt >= maxShotDuration
+        ) {
+            finishShot('miss', now);
+        }
+    }
 
     // Draw Target
     _context.fillStyle = target.color;
@@ -426,19 +568,37 @@ function animate() {
     
     // Net Physics
     updateHoopNet();
-    checkNetCollision();
+
+    if (shotState !== "ready") {
+      checkNetCollision();
+    }
+
+    // Start next round
+    if (
+      (shotState === "goal" || shotState === "miss") &&
+      now - resultAt >= resultDelay
+    ) {
+      resetRound();
+    }
+}
+
+function animate(now = performance.now()) {
+    requestAnimationFrame(animate);
+    if (isShoot) applyPhysic(now);
 
     // Render Background
     _context.drawImage(bgImage, 0, 0, canvas_width, canvas_height);
     _context.save();
     
-    // Render Hoop Net
-    drawHoopNet();
-    
+    // Render Sprite
+    drawSprite();
+
     // Render Basketball
     drawBasketball();
-
     drawHoopRim();
+    
+    // Render Hoop Net
+    drawHoopNet();
     drawGuideLine();
     drawScore();
 }
@@ -454,14 +614,20 @@ canvas.addEventListener('mouseleave', () => {
 });
 
 canvas.addEventListener('click', function(e) {
+    if (shotState !== 'ready') return;
+    isShoot = true;
     const velocity = calculateVelocity(e.offsetX, e.offsetY);
+
+    shotState = 'shooting';
+    shotStartedAt = performance.now();
+
     // Shoot trigger
     basketball.velocityX = velocity.x;
     basketball.velocityY = velocity.y;
+
     // Rotation
     basketball.angularVelocity = basketball.velocityX / (basketball.width / 2) * 1.5;
 });
 
-
-initialHoopNet();
+resetRound();
 animate();
